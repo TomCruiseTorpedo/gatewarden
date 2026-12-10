@@ -29,12 +29,16 @@ This one fronts the reference filesystem MCP server over stdio and maps two of i
 
 ```bash
 mkdir -p data && echo "hello" > data/allowed.txt
-cat > gateway.config.json <<EOF
+```
+
+Save this as `gateway.config.json` in the same folder:
+
+```json
 {
   "downstream": {
     "transport": "stdio",
     "command": "npx",
-    "args": ["-y", "@modelcontextprotocol/server-filesystem", "$PWD/data"]
+    "args": ["-y", "@modelcontextprotocol/server-filesystem", "./data"]
   },
   "policy": [],
   "toolActions": [
@@ -42,7 +46,6 @@ cat > gateway.config.json <<EOF
     { "toolName": "write_file", "kind": "fs.write", "pathArg": "path" }
   ]
 }
-EOF
 ```
 
 The config has three keys. `downstream` is exactly one server (v1 takes one). `toolActions` maps each tool to a capability kind (`fs.read`, `fs.write`, `http.call` or `spend`) and names the argument that carries the path, endpoint or amount. `policy` seeds the policy engine that `wireGovern(config)` builds for programmatic use. Leases issued from the command line use the rules loaded into the state directory (step 3).
