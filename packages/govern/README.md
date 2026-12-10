@@ -98,6 +98,7 @@ capabilities:
   - enforcement: LeaseEnforcer.check verifies signature, expiry, revocation and scope per action; LeasebrokerProxy fronts an MCP server
   - audit: hash-chained events; parseStoredAuditJsonl verifies a stored log
   - a2a: lease extension helpers for A2A v1.0 delegation
+  - agent identity (opt-in): verifyWag checks Workload Authorization Grants (typ oauth-wag+jwt) from registered Workload Identity Providers; Broker.request(req, verified) sets the principal <registrationId>:<sub>; rules with requireVerified match only verified agents
 interfaces:
   library:
     import: "import { Broker, LeaseEnforcer, LeasebrokerProxy, PasetoV4PublicSigner, DeclarativePolicyEngine, loadRules, generateKeyPair } from '@gatewarden/govern'"
@@ -112,7 +113,7 @@ limits:
   - library only; no bin
   - in-memory stores by default; persistence is yours, or use the CLIs
   - vendored from leasebroker; excludes anchoring, OpenTelemetry export, workflow report and dashboard
-  - agentId is self-declared and not authenticated
+  - agentId is self-declared unless the caller passes a VerifiedAgent from verifyWag (docs/agent-identity.md)
 related:
   leasebroker: standalone product and CLI this engine is vendored from (npm leasebroker)
   "@gatewarden/gateway": gateway that composes this engine with the scorer
