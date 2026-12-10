@@ -136,7 +136,7 @@ function renderScorecard(scorecard: Scorecard): string {
     const warnCnt = axisScore.findings.filter((f) => f.severity === 'warning').length;
     const findingStr =
       s === null
-        ? 'eval-only (run --eval)'
+        ? 'eval-only'
         : errCnt > 0 || warnCnt > 0
           ? `${errCnt}err ${warnCnt}warn`
           : 'clean';
@@ -307,7 +307,7 @@ async function cmdScan(opts: ParsedArgs): Promise<void> {
     process.stdout.write(renderScorecard(scorecard) + '\n');
     process.stderr.write(`\nmcp-fit: artifacts written to ${absOut}/\n`);
     process.stderr.write(`  compat.json   (scorecard)\n`);
-    process.stderr.write(`  evals.jsonl   (task traces — empty; run with --eval to populate)\n`);
+    process.stderr.write(`  evals.jsonl   (task traces — empty; the eval harness is programmatic-only)\n`);
   } finally {
     await client.close().catch(() => {
       // Ignore close errors — server process may have already exited.
