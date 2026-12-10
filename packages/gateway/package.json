@@ -1,7 +1,7 @@
 {
   "name": "@gatewarden/gateway",
   "version": "0.2.0",
-  "description": "MCP Gateway \u2014 one in-path proxy that scores a downstream MCP server and governs every tool call with capability leases. Fuses @gatewarden/score and @gatewarden/govern.",
+  "description": "MCP Gateway \u2014 one in-path proxy that scores a downstream MCP server's agent-usability and governs every tool call with capability leases (PASETO-signed, scoped, revocable, audited). Also serves the governed tools as an A2A agent. Fuses @gatewarden/score and @gatewarden/govern.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {
@@ -64,11 +64,20 @@
   "keywords": [
     "mcp",
     "model-context-protocol",
+    "mcp-gateway",
+    "mcp-proxy",
+    "ai-agents",
     "agent",
     "gateway",
     "proxy",
+    "agent-security",
     "security",
     "least-privilege",
-    "capability"
+    "capability",
+    "capability-lease",
+    "a2a",
+    "agent-card",
+    "audit-log",
+    "agent-usability"
   ]
 }

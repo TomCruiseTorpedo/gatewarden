@@ -1,7 +1,7 @@
 {
   "name": "@gatewarden/score",
   "version": "0.2.0",
-  "description": "MCP server agent-usability scorer — scores and auto-fixes tool descriptions (vendored from mcp-fit, run #1)",
+  "description": "Agent-usability scorer for MCP servers and A2A Agent Cards: deterministic lint scorecard, plus Agent Card signature verification and signing. A library, and the scoring engine behind @gatewarden/gateway, vendored from mcp-fit.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {
@@ -68,10 +68,16 @@
   "keywords": [
     "mcp",
     "model-context-protocol",
+    "ai-agents",
     "agent",
     "llm",
+    "tool-use",
     "scorecard",
     "agent-usability",
-    "linter"
+    "linter",
+    "lint",
+    "a2a",
+    "agent-card",
+    "jws"
   ]
 }

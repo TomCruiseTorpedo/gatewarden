@@ -1,7 +1,7 @@
 {
   "name": "@gatewarden/govern",
   "version": "0.2.0",
-  "description": "Local-first capability-lease broker + in-path MCP enforcement proxy (vendored from leasebroker, run #2).",
+  "description": "Capability-lease engine for AI agents: signed (PASETO v4.public), scoped, time-boxed leases, a deny-by-default policy engine, a per-call enforcer, an in-path MCP enforcement proxy and a hash-chained audit log. A library, vendored from leasebroker.",
   "type": "module",
   "license": "Apache-2.0",
   "exports": {
@@ -61,11 +61,19 @@
   "homepage": "https://github.com/TomCruiseTorpedo/gatewarden#readme",
   "keywords": [
     "mcp",
+    "model-context-protocol",
+    "mcp-proxy",
+    "ai-agents",
     "agent",
+    "agent-security",
     "capability",
-    "least-privilege",
+    "capability-lease",
     "lease",
+    "least-privilege",
     "authorization",
-    "security"
+    "security",
+    "paseto",
+    "audit-log",
+    "a2a"
   ]
 }

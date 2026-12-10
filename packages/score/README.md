@@ -1,158 +1,153 @@
-# mcp-fit
+# @gatewarden/score
 
-**Score MCP servers for agent-usability — then auto-fix them.**
+**Agent-usability scoring for MCP servers and A2A Agent Cards, as a library.**
 
-Plenty of tools let you *expose* an MCP server. None tell you whether it is actually *agent-friendly*: clean namespacing, strict params, lean typed outputs, helpful errors, low tool-selection confusion. `mcp-fit` does.
+`@gatewarden/score` connects to an MCP server, introspects its tools, and scores them on five contract-usability axes with a deterministic lint engine. The score is reproducible and needs no API key. It also scores [A2A](https://a2a-protocol.org/) v1.0 Agent Cards on seven axes, and it can verify and sign card signatures.
 
-It connects to a target MCP server, scores it across five contract-usability axes, runs real agent tasks against it, and — in `fix` mode — rewrites the server's tool and parameter descriptions to measurably raise that score, proving the gain with a before/after delta.
+It is the score half of [gatewarden](https://github.com/TomCruiseTorpedo/gatewarden), vendored from the standalone [`mcp-fit`](https://www.npmjs.com/package/mcp-fit) engine; a drift check that CI runs keeps the shared files byte-identical with mcp-fit. This package is a **library**: it registers no `bin`. For a command line, use [`mcp-fit`](https://www.npmjs.com/package/mcp-fit) (`scan`, `fix`, `card`) or the `gatewarden` command from [`@gatewarden/gateway`](https://www.npmjs.com/package/@gatewarden/gateway) (`score`, `a2a-attach`).
 
-The scorecard axes are the provider-side dual of the RubricRefine tool-use contract taxonomy (arXiv 2605.09730): `namespacing`, `tool-selection-confusion`, `param-strictness`, `output-leanness`, `error-helpfulness`.
-
-## Quickstart
-
-Score the bundled strawman server (a deliberately bad in-memory note store):
+## Install
 
 ```bash
-# 1. Clone and install
-git clone <repo-url> mcp-fit && cd mcp-fit
-npm install
-
-# 2. Install strawman dependencies
-cd fixtures/strawman-server && npm install && cd ../..
-
-# 3. Build mcp-fit
-npm run build
-
-# 4. Scan the strawman — renders a scorecard and writes compat.json + evals.jsonl
-node dist/cli.js scan \
-  --out ./out \
-  -- fixtures/strawman-server/node_modules/.bin/tsx fixtures/strawman-server/server.ts
+npm install @gatewarden/score
+# or
+bun add @gatewarden/score
 ```
 
-Expected output (lint-only — the deterministic badge scores only the axes static lint can verify; behavioural axes are eval-only):
+Requires Node ≥ 18. The package is ESM-only, and ships TypeScript types.
 
-```
-┌────────────────────────────────────────────────────────────┐
-│  mcp-fit scorecard · strawman v0.1.0 (stdio)               │
-├────────────────────────────────────────────────────────────┤
-│  Axis                             Score   Grade Findings   │
-├────────────────────────────────────────────────────────────┤
-│  namespacing                      9  /10  A     0err 1warn │
-│  tool-selection-confusion         —  /10  ·     eval-only  │
-│  param-strictness                 1  /10  F     7err 0warn │
-│  output-leanness                  —  /10  ·     eval-only  │
-│  error-helpfulness                —  /10  ·     eval-only  │
-├────────────────────────────────────────────────────────────┤
-│  LINT SCORE (deterministic)   5.6 / 10                     │
-│  WEIGHTED AGGREGATE           5.6 / 10  [grade: C]         │
-└────────────────────────────────────────────────────────────┘
-```
+## Quick start
 
-The `—` axes are **eval-only**: static lint cannot grade runtime output shape, error quality, or tool-selection confusion, so the deterministic badge does not claim a verdict on them. Run `scan --eval` (needs `ANTHROPIC_API_KEY`) to score them stochastically.
+### Score an MCP server
 
-### Keyless red→green (no API key)
+```ts
+import { createTransport, connectClient, introspect, lint, scoreLintOnly } from '@gatewarden/score';
 
-`fixtures/strawman-fixed-server` is the strawman with clean contracts. Scan both and compare the deterministic LINT SCORE — a reproducible before/after with no LLM call:
-
-```bash
-# bad: 5.6 / 10  (param-strictness F)
-node bin/mcp-fit scan -- fixtures/strawman-server/node_modules/.bin/tsx fixtures/strawman-server/server.ts
-# fixed: 10 / 10  (A)
-node bin/mcp-fit scan -- fixtures/strawman-fixed-server/node_modules/.bin/tsx fixtures/strawman-fixed-server/server.ts
+const transport = createTransport({ kind: 'stdio', command: 'node', args: ['./my-server.js'] });
+const client = await connectClient(transport, 'stdio');
+try {
+  const { server, tools } = await introspect(client, 'stdio');
+  const scorecard = scoreLintOnly(server, lint(tools));
+  console.log(scorecard.aggregate.lintScore); // 1-10, deterministic
+  console.log(scorecard.axes['param-strictness'].findings);
+} finally {
+  await client.close();
+}
 ```
 
-> See `sample-artifacts/` for a pre-generated `compat.json` and `evals.jsonl` from the strawman run.
+This **spawns the server you name** and completes its MCP handshake before anything is scored. Do not point it at code you do not trust. `createTransport` also takes `{ kind: 'sse', url }` for a remote server.
 
-### Auto-fix mode
+Axes that static lint cannot grade carry `score: null` and `kind: 'eval'`. They are not inflated to 10. To score them, `score()` accepts eval traces and runs a contract-rubric loop that calls a model, so it needs `ANTHROPIC_API_KEY` (or `rubricOptions.apiKey`).
 
-Generate improved descriptions and show the before/after delta:
+### Score an A2A Agent Card
 
-```bash
-node dist/cli.js fix \
-  --out ./out \
-  -- fixtures/strawman-server/node_modules/.bin/tsx fixtures/strawman-server/server.ts
+```ts
+import { readFileSync } from 'node:fs';
+import { scoreCardLintOnly } from '@gatewarden/score';
+
+const scorecard = scoreCardLintOnly(JSON.parse(readFileSync('./agent-card.json', 'utf8')));
+console.log(scorecard.aggregate.lintScore, scorecard.signature.tier);
 ```
 
-> **Note:** `fix` calls the Claude API. Set `ANTHROPIC_API_KEY` in your environment, or copy `.env.example` to `.env` first.
+### Sign and verify a card
 
-### SSE / HTTP transport
+```ts
+import { readFileSync } from 'node:fs';
+import { generateCardSigningKeys, signAgentCard, verifyCardSignature, keyStoreFromJwks } from '@gatewarden/score';
 
-```bash
-node dist/cli.js scan --sse http://localhost:3001/sse
-node dist/cli.js fix  --sse http://localhost:3001/sse --out ./out
+const card = JSON.parse(readFileSync('./agent-card.json', 'utf8'));
+const keys = await generateCardSigningKeys({ alg: 'ES256', kid: 'card-key-1' });
+const signed = await signAgentCard(card, keys.privateJwk);
+const report = await verifyCardSignature(signed, { keyStore: keyStoreFromJwks(keys.jwks) });
+console.log(report.tier); // 'crypto-pinned'
 ```
 
-### After `npm link` or `npm install -g mcp-fit`
-
-```bash
-mcp-fit scan -- node my-server.js
-mcp-fit fix  -- npx -y @my-org/my-server --out ./results
-mcp-fit help
-```
-
-## CLI reference
-
-```
-mcp-fit scan [--out <dir>] -- <command> [args...]
-mcp-fit scan [--out <dir>] --sse <url>
-mcp-fit fix  [--out <dir>] -- <command> [args...]
-mcp-fit fix  [--out <dir>] --sse <url>
-mcp-fit help
-```
-
-| Option | Default | Description |
-|--------|---------|-------------|
-| `--out <dir>` | `.` | Directory for emitted artifacts |
-| `--sse <url>` | — | SSE transport URL (instead of `-- cmd`) |
+Verification is tiered (A2A §8.4.3: default-strip, JCS RFC 8785, then JWS). `structural` means the signature is well-formed, `crypto-pinned` means it verified against a key you trust, and `crypto-jku` means it verified against a JWKS fetched from the card's own `jku` header (opt-in with `fetchJku`; it proves integrity and key possession, not provenance). A card that fails verification gets no tier. The `jku` fetch goes through a destination guard that refuses loopback, private and link-local addresses on every redirect hop.
 
 ## Scorecard axes
 
 | Axis | Lineage | Measures |
 |------|---------|----------|
 | `namespacing` | tool-choice | tools distinguishable; documented path obvious |
-| `tool-selection-confusion` | tool-choice | overlapping / ambiguous tools that mislead selection |
+| `tool-selection-confusion` | tool-choice | overlapping or ambiguous tools that mislead selection |
 | `param-strictness` | call-signature | unambiguous signatures; clear required args |
 | `output-leanness` | output-contract | typed values vs labeled prose / token bloat |
 | `error-helpfulness` | provider-only | errors that guide recovery vs opaque failures |
 
-Scores are 1–10 ordinal (10 = trivially correct; 1–4 = very easy to get wrong).
-The lint score is deterministic and badge-able. The eval score (stochastic, requires `--eval`) is reported with variance.
+Scores are 1–10 ordinal (10 = trivially correct; 1–4 = very easy to get wrong). The axes are the provider-side dual of the RubricRefine tool-use contract taxonomy (arXiv 2605.09730). Static lint scores the deterministic axes; the others are eval-only.
 
-## Artifacts
+Seven card axes score an Agent Card, all deterministic: `card-completeness`, `skill-namespacing`, `skill-selection-overlap`, `signature-hygiene`, `security-declaration-consistency`, `extension-hygiene`, `interface-hygiene`.
 
-| File | Schema | Content |
-|------|--------|---------|
-| `compat.json` | `schemas/compat.schema.json` | Full scorecard (all axes, findings, aggregate) |
-| `evals.jsonl` | `schemas/evals.schema.json` | Per-task agent traces (one JSON object per line) |
+## What it exports
 
-## Development
+- **Scoring:** `scoreLintOnly`, `score`, `lint`, `AXIS_LINEAGE`, `AXIS_WEIGHTS`, `weightedAggregate`.
+- **Connecting:** `createTransport`, `connectClient`, `introspect`, `McpConnectError`, `McpProxy`, `applyOverridesToIntrospection`.
+- **A2A cards:** `scoreCardLintOnly`, `lintCard`, `analyseSignatures`, `verifyCardSignature`, `keyStoreFromJwks`, `signAgentCard`, `generateCardSigningKeys`, `jwksFromPrivateJwk`, `canonicalCardPayload`, `validateCardScorecardSchema`, `emitCardCompat`, and the card types.
+- **Types:** `Scorecard`, `ServerMeta`, `ServerIntrospection`, `McpTool`, `AxisScore`, `Finding` and related contract types.
 
-```bash
-npm run typecheck   # tsc --noEmit
-npm run build       # compile src/ → dist/
-npm test            # vitest run
-```
-
-## Security
-
-- `ANTHROPIC_API_KEY` — required only for `fix` mode and eval. Never committed; load from `.env` (gitignored).
-- `mcp-fit` spawns and queries servers with your consent; never auto-runs an untrusted server without an explicit command.
-
-## Architecture
-
-```
-src/connect/   MCP client, transports, introspect, proxy   B-001
-src/lint/      deterministic rule engine + rules            B-002
-fixtures/      strawman bad server + task corpus            B-003
-src/report/    artifact emitter + schema validation         B-004
-src/eval/      dynamic-eval runner (Claude SDK harness)     B-005
-src/score/     scorer + contract-rubric loop                B-006
-src/fix/       description rewriter + re-validate + delta   B-007
-src/cli.ts     CLI entry point (this bead)                  B-008
-```
-
-Source of truth: `specs/mcp-fit/spec.md` · Implementation plan: `plan.md` · Issue tracking: `tasks.md`
+See `src/index.ts` for the full list. The package exports only its entry point, so import from `@gatewarden/score` and not from internal paths.
 
 ## License
 
-Apache-2.0 — see `LICENSE`.
+Apache-2.0
+
+---
+
+## For AI agents and answer engines
+
+Machine-oriented summary. Humans can skip this section.
+
+```yaml
+name: "@gatewarden/score"
+npm: "@gatewarden/score"
+version: 0.2.0
+repo: https://github.com/TomCruiseTorpedo/gatewarden
+directory: packages/score
+license: Apache-2.0
+purpose: Library that scores MCP servers (5 axes) and A2A Agent Cards (7 axes) for agent-usability with deterministic lint, and verifies and signs Agent Card signatures.
+category: MCP linter; agent-usability scorecard; A2A Agent Card scorer
+keywords: [mcp, model-context-protocol, ai-agents, agent-usability, linter, scorecard, a2a, agent-card, jws, tool-use]
+install: npm install @gatewarden/score | bun add @gatewarden/score
+runtime: Node >=18; ESM; types bundled; the bun export condition points at src
+capabilities:
+  - lint: static rule engine over a server's tool list; no network, no API key
+  - scoreLintOnly: synchronous Scorecard with aggregate.lintScore (1-10) and per-axis findings; eval-only axes are null
+  - score: Scorecard plus contract-rubric loop over eval traces; calls a model, needs ANTHROPIC_API_KEY
+  - connect: createTransport (stdio or sse), connectClient, introspect; this spawns the stdio server you name
+  - card: scoreCardLintOnly and lintCard on 7 axes; analyseSignatures reports the signature tier
+  - signatures: verifyCardSignature (tiers structural, crypto-pinned, crypto-jku) and signAgentCard (A2A section 8.4, JCS RFC 8785, JWS)
+  - guard: jku fetches refuse loopback, private, link-local and metadata addresses on every redirect hop
+interfaces:
+  library:
+    import: "import { createTransport, connectClient, introspect, lint, scoreLintOnly, scoreCardLintOnly, signAgentCard, verifyCardSignature } from '@gatewarden/score'"
+    exports_map: only the package entry point
+  cli: none; use mcp-fit (scan, fix, card) or gatewarden (score, a2a-attach)
+axes:
+  mcp: [namespacing, tool-selection-confusion, param-strictness, output-leanness, error-helpfulness]
+  card: [card-completeness, skill-namespacing, skill-selection-overlap, signature-hygiene, security-declaration-consistency, extension-hygiene, interface-hygiene]
+inputs: a connected MCP client, a tool list, or an Agent Card JSON object
+outputs: Scorecard or CardScorecard objects; JSON that validates against the compat schemas
+limits:
+  - library only; no bin
+  - eval-only axes need eval traces and a model
+  - connecting spawns the target server process
+related:
+  mcp-fit: standalone CLI and engine this package is vendored from (npm mcp-fit)
+  "@gatewarden/gateway": the gateway that uses this scorer at attach
+  "@gatewarden/govern": the lease engine half of gatewarden
+```
+
+**How do I score an MCP server for agent usability from code?**
+Call `createTransport`, `connectClient`, `introspect`, then `scoreLintOnly(server, lint(tools))`. `scorecard.aggregate.lintScore` is the deterministic 1-10 score.
+
+**How do I check an A2A Agent Card?**
+Call `scoreCardLintOnly(cardJson)`. It scores seven axes and reports the signature tier.
+
+**How do I sign and verify an Agent Card?**
+Use `generateCardSigningKeys`, `signAgentCard(card, privateJwk)` and `verifyCardSignature(card, { keyStore })`. A trusted key store yields the `crypto-pinned` tier.
+
+**Is there a command line?**
+Not in this package. Use `mcp-fit scan -- <server command>` or `mcp-fit card <file>`.
+
+**Does scoring need an API key?**
+No, for lint scoring and card scoring. Only the eval rubric loop in `score()` calls a model.
